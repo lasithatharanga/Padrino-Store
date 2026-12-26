@@ -2,6 +2,8 @@
 // reconstructed from the esbuild bundle in eboot.bin
 // MODIFIED: archiveRefusal, so an Archive.org 401/403 is a dead link, not a browser check.
 
+import { turnBegin, turnEnd } from './net-turn.js';
+
 
   function webURL(value) {
     if (typeof value !== "string" || value.length > 8192 || /[\s\\\x00-\x1f]/.test(value)) throw new Error("Invalid HTTP URL.");
@@ -81,7 +83,9 @@
   // Rootz answers a burst of asks with 429 (a set's parts resolve one after another), so one waits
   // and asks once more before its check goes to the browser.
   var ROOTZ_RETRY_MS = 3e3;
-  function createSourceResolver({ http }) {
+  // `debrid`: the player's debrid service (state/debrid.js createDebridResolver), asked for a direct
+  // link before any host's own rules; null when the store runs without one.
+  function createSourceResolver({ http, debrid = null }) {
     async function request(url, options = {}) {
       webURL(url);
       const response = await http.request(url, { maxBytes: 1024 * 1024, ...options });
@@ -153,13 +157,67 @@
       const bytes = Number(head.headers?.["content-length"]);
       return { url: webURL(head.url || file).url, rejectHtml: true, ...Number.isSafeInteger(bytes) && bytes > 0 ? { expectedBytes: bytes } : {} };
     }
-    async function resolve2(release, { signal, directURL } = {}) {
+    // The debrid service's link for a hoster's page, checked like any host's file before the download
+    // starts; null when the service is not set up, does not carry the host, or said no (logged in
+    // debrid.js), and the host's own rules take over. The service's CDN answers HEAD as a file; one
+    // that will not take HEAD (405) is still trusted, since the engine probes the file itself.
+    // The hosts whose own path is the console's browser: a debrid service is waited for as long as
+    // it takes with these, and the store's HTTP turn is given up meanwhile (the polls are small, and
+    // a catalog update should not wait on a half-hour fetch).
+    var BROWSER_GATED = /* @__PURE__ */ new Set(["browser", "datanodes", "buzzheavier", "vikingfile"]);
+    async function viaDebrid(url, signal, { patient = false, onProgress, sizeBytes = null } = {}) {
+      let found;
+      if (patient) turnEnd();
+      try {
+        found = await debrid.resolve(url, { signal, patient, onProgress, sizeBytes });
+      } finally {
+        if (patient) turnBegin();
+      }
+      if (!found) return null;
+      if (found.refused) return found;
+      try {
+        const response = await http.request(found.url, { method: "HEAD", maxBytes: 1024 * 1024, signal });
+        if (htmlResponse(response)) throw new Error("the link answers a web page");
+        if (response.status >= 300 && response.status !== 405) throw new Error(`the link answers HTTP ${response.status}`);
+        const bytes = Number(response.headers?.["content-length"]);
+        const expectedBytes = Number.isSafeInteger(bytes) && bytes > 0 ? bytes : found.expectedBytes;
+        return { url: webURL(response.url || found.url).url, rejectHtml: true, debrid: found.provider, ...expectedBytes ? { expectedBytes } : {} };
+      } catch (error) {
+        if (signal?.aborted) throw new Error("Cancelled.");
+        console.log(`[debrid] ${found.provider}'s link was not taken: ${error.message}; using the hoster's own link`);
+        return { refused: { kind: "refused", provider: found.provider, reason: error.message } };
+      }
+    }
+    // Every request this makes holds the store's HTTP turn (state/net-turn.js): the native thread
+    // runs one request at a time, so the player's link goes first and the background fetches wait
+    // or give theirs up, whatever this resolution costs — a countdown, a retry, a redirect chain.
+    // `debridOnly`: answer the debrid service's link or null, never the host's own (the queue keeps its
+    // own path for a plain file link, and asks here only when the service would take it).
+    async function resolveCore(release, { signal, directURL, debridOnly, onDebridProgress } = {}) {
       if (directURL) return direct(directURL, signal);
       const url = release.browserUrl || release.url;
       const kind = sourceKind(release);
       if (kind === "unavailable") throw new Error("Source unavailable: no download URL.");
-      if (kind === "direct") return { url: webURL(url).url, rejectHtml: true };
       if (kind === "manifest") throw new Error("Split manifests must be resolved by the queue.");
+      let refused = null;
+      if (debrid) {
+        const fast = await viaDebrid(url, signal, { patient: BROWSER_GATED.has(kind), onProgress: onDebridProgress, sizeBytes: release.sizeBytes ?? null });
+        if (fast && !fast.refused) return fast;
+        refused = fast?.refused ?? null;
+      }
+      if (debridOnly) return refused ? { refused } : null;
+      if (!refused) return resolveHost(release, kind, url, signal);
+      // The host's own path, with the service's refusal riding along for the download row: on the
+      // answer, or on the browser check it ends in.
+      try {
+        return { ...await resolveHost(release, kind, url, signal), debridRefused: refused };
+      } catch (error) {
+        if (error instanceof BrowserRequired) error.debridRefused = refused;
+        throw error;
+      }
+    }
+    async function resolveHost(release, kind, url, signal) {
+      if (kind === "direct") return { url: webURL(url).url, rejectHtml: true };
       // Buzzheavier's pages sit behind a Cloudflare check only a browser passes (403 to the app,
       // 2026-10-17): its file link is captured from the console's browser, as Datanodes' is.
       if (kind === "browser" || kind === "datanodes" || kind === "buzzheavier") throw new BrowserRequired(url);
@@ -175,7 +233,21 @@
       if (!candidate) throw new BrowserRequired(url);
       return direct(absolute(candidate, base), signal);
     }
-    return { resolve: resolve2 };
+    async function resolve2(release, options = {}) {
+      turnBegin();
+      try {
+        return await resolveCore(release, options);
+      } finally {
+        turnEnd();
+      }
+    }
+    // The debrid service that would be asked about this release's link, by name, or false (debrid.js wants).
+    function wants(release) {
+      if (!debrid) return false;
+      const url = release?.browserUrl || release?.url;
+      return typeof url === "string" ? debrid.wants(url) : false;
+    }
+    return { resolve: resolve2, wants };
   }
   function cancellation() {
     const listeners4 = /* @__PURE__ */ new Set();
