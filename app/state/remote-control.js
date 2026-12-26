@@ -6,8 +6,9 @@ import { t } from '../i18n/core.js';
 // server `Remote` gives it, publishes what the page shows — the queue's jobs and the page's
 // own words, in the player's language — and carries the page's commands back to the queue.
 // Everything the page can ask for is a command the console's own screens already run, so the
-// page never reaches a file or a setting the player could not reach here. The wiring (which
-// server, which queue) lives with the settings row that turns it on; this file takes them.
+// page never reaches a file the player could not reach here. While debrid setup is held, it
+// may also save the debrid key, which Settings already lets the player type. The wiring
+// (which server, which queue) lives with the settings row that turns it on; this file takes them.
 
 // What a phone may pause, resume or remove: the same sets the console's own rows work with
 // (download-queue.js keeps them as BUSY and COMPLETE), written out here because the queue
@@ -29,7 +30,12 @@ export function pageTexts() {
     pause: t("remote.pagePause"),
     resume: t("remote.pageResume"),
     remove: t("remote.pageRemove"),
-    bye: t("remote.pageBye")
+    bye: t("remote.pageBye"),
+    debridTitle: t("remote.pageDebridTitle"),
+    debridHint: t("remote.pageDebridHint"),
+    debridSave: t("remote.pageDebridSave"),
+    debridSaved: t("remote.pageDebridSaved"),
+    debridBad: t("remote.pageDebridBad")
   };
 }
 
@@ -72,16 +78,20 @@ function jobView(job) {
  * @param {{remote: {start: Function, publish: Function, poll: Function, stop: Function},
  *   queue: () => {snapshot: Function, pause: Function, resume: Function, remove: Function, enqueue: Function},
  *   texts: () => object, roots: () => string[], chosen?: () => string|null,
- *   pkgMode?: () => string, log?: Function,
- *   timers?: {setInterval: Function, clearInterval: Function}, tickMs?: number}} deps
+ *   pkgMode?: () => string, debrid?: () => {provider: string|null, key: string},
+ *   setDebridKey?: (key: string) => void, providerName?: (id: string|null) => string,
+ *   log?: Function, timers?: {setInterval: Function, clearInterval: Function}, tickMs?: number}} deps
  */
-export function createRemoteControl({remote, queue, texts, roots, chosen, pkgMode, log = (line) => console.log(line),
-  timers = globalThis, tickMs = 1000}) {
+export function createRemoteControl({remote, queue, texts, roots, chosen, pkgMode, debrid, setDebridKey,
+  providerName, log = (line) => console.log(line), timers = globalThis, tickMs = 1000}) {
   var served = null;      // {url, token} once the server is listening
   var timer = null;
   var last = "";          // the last JSON published: a page is republished only when it changed
   var status = "waiting"; // waiting: no page on it; connected: one loaded and asking for state
   var error = "";
+  var debridSetup = false;
+  var debridError = "";
+  var debridSaved = false;
   var listeners = new Set();
 
   function snapshot() {
@@ -92,13 +102,40 @@ export function createRemoteControl({remote, queue, texts, roots, chosen, pkgMod
     for (const listener of listeners) listener(snapshot());
   }
 
+  // What the page may know about debrid: whether setup is open, which service, whether a key
+  // is already stored, and the last save error. The key itself never leaves the console.
+  function debridView() {
+    const settings = typeof debrid === "function" ? debrid() : {provider: null, key: ""};
+    const provider = settings && settings.provider ? settings.provider : null;
+    return {
+      setup: debridSetup,
+      provider,
+      providerName: typeof providerName === "function" ? providerName(provider) : "",
+      hasKey: Boolean(settings && settings.key),
+      saved: debridSaved,
+      error: debridError
+    };
+  }
+
+  function pageWords() {
+    const words = {...texts()};
+    const view = debridView();
+    if (typeof words.debridHint === "string") {
+      words.debridHint = words.debridHint.split("{provider}").join(view.providerName || "");
+    }
+    if (typeof words.debridBad === "string") {
+      words.debridBad = words.debridBad.split("{error}").join(view.error || "");
+    }
+    return words;
+  }
+
   // What the page shows now. The queue's own snapshot and the page's words, both gathered at
   // the moment of publishing, so a job never appears with another job's progress.
   function publish() {
     if (!served) return;
     let body;
     try {
-      body = JSON.stringify({texts: texts(), jobs: queue().snapshot().map(jobView)});
+      body = JSON.stringify({texts: pageWords(), jobs: queue().snapshot().map(jobView), debrid: debridView()});
     } catch (cause) {
       log(`remote control: state not published: ${cause && cause.message}`);
       return;
@@ -110,6 +147,28 @@ export function createRemoteControl({remote, queue, texts, roots, chosen, pkgMod
     } catch (cause) {
       log(`remote control: publish failed: ${cause && cause.message}`);
     }
+  }
+
+  // A key pasted on the phone, only while the TV is showing the setup QR. Empty is refused
+  // so a stray save cannot wipe a key the console already holds.
+  function saveKey(value) {
+    if (!debridSetup || typeof setDebridKey !== "function") return;
+    const trimmed = String(value ?? "").trim();
+    if (!trimmed) {
+      debridError = "empty";
+      debridSaved = false;
+      last = "";
+      return;
+    }
+    try {
+      setDebridKey(trimmed);
+      debridError = "";
+      debridSaved = true;
+    } catch (cause) {
+      debridError = String((cause && cause.message) || cause);
+      debridSaved = false;
+    }
+    last = "";
   }
 
   // The phone's own commands: the queue methods the console's rows call, with the id the page
@@ -128,6 +187,7 @@ export function createRemoteControl({remote, queue, texts, roots, chosen, pkgMod
     else if (action.action === "resume" && id) q.resume(id);
     else if (action.action === "remove" && id) q.remove(id);
     else if (action.action === "add") add(q, action.url);
+    else if (action.action === "debridKey") saveKey(action.key);
   }
 
   // A link pasted on the phone becomes the job the Downloads screen would make of it: a
@@ -232,6 +292,16 @@ export function createRemoteControl({remote, queue, texts, roots, chosen, pkgMod
       listener(snapshot());
       return () => listeners.delete(listener);
     },
-    tick
+    tick,
+    /** The TV is waiting for a key from the phone: the page shows the form, and a save is taken. */
+    setDebridSetup(value) {
+      debridSetup = Boolean(value);
+      if (!debridSetup) {
+        debridError = "";
+        debridSaved = false;
+      }
+      last = "";
+      publish();
+    }
   };
 }

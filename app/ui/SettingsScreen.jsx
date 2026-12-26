@@ -34,6 +34,7 @@ import { PROVIDERS as DEBRID_PROVIDERS, importKeyFile, maskKey, setDebridKey, se
 import { providerInfo } from '../state/debrid.js';
 import { debridResolver } from '../state/downloads.js';
 import { URLDialog } from '../downloads/URLDialog.jsx';
+import { PhoneKeyDialog } from './PhoneKeyDialog.jsx';
 import { useNavActions } from '../state/nav.jsx';
 import { playError, playNotify } from './sounds.js';
 import { GUTTER, HAIRLINE, HAIRLINE_FOCUS, RADIUS_CARD, RADIUS_PILL, ROW_H, SEGMENT_H } from './tokens.js';
@@ -347,10 +348,10 @@ import { FileSystem, FocusScope, Linking, ScrollView, Text, View, motion, transi
   }
 
   // The service row and, once one is chosen, its key: typed on the URL keyboard (onAskKey opens it),
-  // or read from a padrino-debrid.txt on a USB drive; then a check that asks the service whose key it
-  // is. The key is shown masked. Nothing here downloads: the queue asks the service on its own
-  // (state/download-sources.js) once the key is set.
-  function DebridService({ onAskKey, status, setStatus }) {
+  // pasted on a phone after scanning a QR (onAskPhone), or read from a padrino-debrid.txt on a USB
+  // drive; then a check that asks the service whose key it is. The key is shown masked. Nothing
+  // here downloads: the queue asks the service on its own (state/download-sources.js) once the key is set.
+  function DebridService({ onAskKey, onAskPhone, status, setStatus }) {
     const t2 = useT();
     const { provider, key } = useDebridSettings();
     const info = provider ? providerInfo(provider) : null;
@@ -396,6 +397,7 @@ import { FileSystem, FocusScope, Linking, ScrollView, Text, View, motion, transi
       info ? /* @__PURE__ */ (0, jsxs)(View, { style: { gap: 10, paddingTop: 8 }, children: [
         /* @__PURE__ */ (0, jsx)(FlatRow, { focusKey: "settings:debrid:key", onPress: onAskKey, children: /* @__PURE__ */ (0, jsx)(LanguageFace, { name: t2("settings.debridKey"), detail: key ? t2("settings.debridKeySet", { key: maskKey(key) }) : t2("settings.debridKeyUnset"), checked: Boolean(key) }) }),
         /* @__PURE__ */ (0, jsx)(Text, { style: { fontFamily: "Inter-Regular", fontSize: 17, color: colors.muted, lineHeight: 24 }, children: t2("settings.debridKeyDetail", { site: info.site }) }),
+        /* @__PURE__ */ (0, jsx)(FlatRow, { focusKey: "settings:debrid:phone", onPress: onAskPhone, children: /* @__PURE__ */ (0, jsx)(LanguageFace, { name: t2("settings.debridKeyPhone"), detail: t2("settings.debridKeyPhoneDetail"), checked: false }) }),
         /* @__PURE__ */ (0, jsx)(FlatRow, { focusKey: "settings:debrid:usb", onPress: readUsb, children: /* @__PURE__ */ (0, jsx)(LanguageFace, { name: t2("settings.debridKeyUsb"), detail: t2("settings.debridKeyUsbDetail"), checked: false }) }),
         key ? /* @__PURE__ */ (0, jsx)(FlatRow, { focusKey: "settings:debrid:check", onPress: check, children: /* @__PURE__ */ (0, jsx)(LanguageFace, { name: t2("settings.debridCheck"), detail: t2("settings.debridCheckDetail", { provider: info.name }), checked: false }) }) : null,
         /* @__PURE__ */ (0, jsx)(StatusRow, { status }),
@@ -441,6 +443,7 @@ import { FileSystem, FocusScope, Linking, ScrollView, Text, View, motion, transi
     }, [armedReset]);
     // The debrid key dialog, and the line under the key rows (a check's answer, a USB read).
     const [askingKey, setAskingKey] = (0, useState)(false);
+    const [askingPhone, setAskingPhone] = (0, useState)(false);
     const [debridStatus, setDebridStatus] = (0, useState)(null);
     const debrid = useDebridSettings();
     const { focusLater } = useNavActions();
@@ -506,6 +509,9 @@ import { FileSystem, FocusScope, Linking, ScrollView, Text, View, motion, transi
       /* @__PURE__ */ (0, jsx)(motion.View, { variants: itemAnim, children: /* @__PURE__ */ (0, jsx)(DebridService, { status: debridStatus, setStatus: setDebridStatus, onAskKey: () => {
         setDebridStatus(null);
         setAskingKey(true);
+      }, onAskPhone: () => {
+        setDebridStatus(null);
+        setAskingPhone(true);
       } }) }),
       /* @__PURE__ */ (0, jsx)(motion.View, { variants: itemAnim, children: /* @__PURE__ */ (0, jsx)(SectionLabel, { title: t2("settings.controller") }) }),
       /* @__PURE__ */ (0, jsx)(motion.View, { variants: itemAnim, children: /* @__PURE__ */ (0, jsx)(VibrationLevel, {}) }),
@@ -636,7 +642,11 @@ import { FileSystem, FocusScope, Linking, ScrollView, Text, View, motion, transi
           setAskingKey(false);
           focusLater("settings:debrid:key");
         }
-      }) : null
+      }) : null,
+      askingPhone && debrid.provider ? /* @__PURE__ */ (0, jsx)(PhoneKeyDialog, { onClose: () => {
+        setAskingPhone(false);
+        focusLater("settings:debrid:phone");
+      } }) : null
     ] }) });
   }
 

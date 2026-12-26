@@ -85,9 +85,12 @@ function harness(jobs = [job()], over = {}) {
   const control = createRemoteControl({
     remote,
     queue: () => queue,
-    texts: () => TEXTS,
+    texts: over.texts || (() => TEXTS),
     chosen: over.chosen || (() => null),
     pkgMode: over.pkgMode || (() => 'ask'),
+    debrid: over.debrid,
+    setDebridKey: over.setDebridKey,
+    providerName: over.providerName,
     roots: over.roots || (() => (over.noRoot ? [] : ['/data/ps5-react/PPSA99059/queue'])),
     log: (line) => logs.push(line),
     timers,
@@ -298,8 +301,75 @@ test('remote control stops cleanly and twice is still clean', () => {
 
 test('pageTexts hands the page its words', () => {
   const texts = pageTexts();
-  for (const key of ['title', 'status', 'send', 'disconnect', 'empty', 'pause', 'resume', 'remove', 'bye']) {
+  for (const key of ['title', 'status', 'send', 'disconnect', 'empty', 'pause', 'resume', 'remove', 'bye',
+    'debridTitle', 'debridHint', 'debridSave', 'debridSaved', 'debridBad']) {
     assert.equal(typeof texts[key], 'string', key);
     assert.ok(texts[key].length > 0, key);
   }
+});
+
+test('remote control publishes debrid setup without the key', () => {
+  const settings = {provider: 'torbox', key: 'SECRETKEYVALUE'};
+  const {remote, control} = harness([], {
+    debrid: () => settings,
+    providerName: () => 'TorBox',
+  });
+  control.start();
+  control.setDebridSetup(true);
+  const body = JSON.parse(remote.published.at(-1));
+  assert.equal(body.debrid.setup, true);
+  assert.equal(body.debrid.provider, 'torbox');
+  assert.equal(body.debrid.providerName, 'TorBox');
+  assert.equal(body.debrid.hasKey, true);
+  assert.equal(body.debrid.saved, false);
+  assert.equal(JSON.stringify(body).includes('SECRETKEYVALUE'), false, 'the key never leaves the console');
+});
+
+test('remote control saves a debrid key only while setup is held', () => {
+  const saved = [];
+  const settings = {provider: 'torbox', key: ''};
+  const {remote, control} = harness([], {
+    debrid: () => settings,
+    setDebridKey: (key) => {
+      saved.push(key);
+      settings.key = key;
+    },
+    providerName: () => 'TorBox',
+  });
+  control.start();
+  remote.events.push({type: 'action', body: JSON.stringify({action: 'debridKey', key: '  PHONEKEY  '})});
+  control.tick();
+  assert.deepEqual(saved, [], 'a key posted before setup is dropped');
+
+  control.setDebridSetup(true);
+  remote.events.push({type: 'action', body: JSON.stringify({action: 'debridKey', key: '  PHONEKEY  '})});
+  control.tick();
+  assert.deepEqual(saved, ['PHONEKEY']);
+  const body = JSON.parse(remote.published.at(-1));
+  assert.equal(body.debrid.saved, true);
+  assert.equal(body.debrid.hasKey, true);
+  assert.equal(JSON.stringify(body).includes('PHONEKEY'), false);
+
+  control.setDebridSetup(false);
+  remote.events.push({type: 'action', body: JSON.stringify({action: 'debridKey', key: 'OTHER'})});
+  control.tick();
+  assert.deepEqual(saved, ['PHONEKEY']);
+});
+
+test('remote control reports a debrid key the console refuses', () => {
+  const {remote, control} = harness([], {
+    texts: () => ({...TEXTS, debridHint: 'Paste the {provider} key.', debridBad: 'Could not save: {error}'}),
+    debrid: () => ({provider: 'torbox', key: ''}),
+    setDebridKey: () => {
+      throw new Error('The key has characters a key never has');
+    },
+  });
+  control.start();
+  control.setDebridSetup(true);
+  remote.events.push({type: 'action', body: JSON.stringify({action: 'debridKey', key: 'two words'})});
+  control.tick();
+  const body = JSON.parse(remote.published.at(-1));
+  assert.equal(body.debrid.saved, false);
+  assert.match(body.debrid.error, /characters a key never has/);
+  assert.match(body.texts.debridBad, /characters a key never has/);
 });

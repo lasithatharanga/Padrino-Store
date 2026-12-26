@@ -139,9 +139,11 @@ std::string header(const std::string& request, const char* name) {
 }
 
 // A command's body after the headers, at most 4 KiB; false when there is none to be read.
-bool read_body(int fd, const std::string& request, std::string& body) {
-  const auto end = request.find("\r\n\r\n") + 4;
-  body = request.substr(end);
+// The headers were split off into `request`, so any body bytes that arrived with them are
+// already in `pending`. A phone's POST usually sends both at once; waiting on the socket
+// for those bytes times out after five seconds and the command never reaches the app.
+bool read_body(int fd, std::string& pending, const std::string& request, std::string& body) {
+  body.swap(pending);
   const auto length = std::strtoull(header(request, "content-length").c_str(), nullptr, 10);
   if (length > kMaxBody) return false;
   char buffer[1024];
@@ -152,6 +154,7 @@ bool read_body(int fd, const std::string& request, std::string& body) {
     if (count <= 0) return false;
     body.append(buffer, static_cast<std::size_t>(count));
   }
+  if (body.size() > length) pending = body.substr(length);
   body.resize(length);
   return true;
 }
@@ -196,8 +199,14 @@ header{display:flex;justify-content:space-between;align-items:center;gap:12px;pa
 h1{margin:0;font-size:17px;font-weight:600;letter-spacing:.02em}
 #status{font-size:13px;color:#a39c92}
 main{display:grid;gap:10px;max-width:560px;margin:0 auto;padding:12px}
-.job{background:#1c1a17;border:1px solid #e09f3e33;border-radius:12px;padding:12px 14px}
-.job h2{margin:0 0 6px;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.job,.card{background:#1c1a17;border:1px solid #e09f3e33;border-radius:12px;padding:12px 14px}
+.job h2,.card h2{margin:0 0 6px;font-size:15px;font-weight:600;overflow-wrap:anywhere}
+.card p{margin:0 0 10px;font-size:13px;color:#a39c92}
+.card input{width:100%;padding:12px;border-radius:8px;border:1px solid #3a352e;background:#121110;color:#f5f1ea;font-size:15px}
+.card button{width:100%;margin-top:10px}
+#debrid{max-width:560px;margin:0 auto 10px}
+#debridMsg{margin:10px 0 0;font-size:13px;color:#e09f3e}
+#debridMsg.bad{color:#e07a5f}
 .bar{height:6px;background:#2a2723;border-radius:3px;overflow:hidden}
 .fill{height:100%;background:#e09f3e;transition:width .4s}
 .meta{display:flex;justify-content:space-between;gap:12px;margin-top:6px;font-size:13px;color:#a39c92}
@@ -215,19 +224,40 @@ footer button{width:100%;background:transparent}
 <body>
 <header><h1 id="title"></h1><span id="status"></span></header>
 <main id="list"></main>
+<section id="debrid" class="card" hidden>
+<h2 id="debridTitle"></h2>
+<p id="debridHint"></p>
+<form id="debridForm"><input id="debridKey" type="text" autocomplete="off" spellcheck="false" autocapitalize="off"><button id="debridSave" class="primary" type="submit"></button></form>
+<p id="debridMsg"></p>
+</section>
 <form id="send"><input id="link" type="url" placeholder="https://" autocomplete="off" spellcheck="false"><button id="sendBtn" class="primary" type="submit"></button></form>
 <footer><button id="bye" type="button"></button></footer>
 <script>
 (function(){
-var base=location.pathname.replace(/\/+$/,''),texts={},jobs=[];
+var base=location.pathname.replace(/\/+$/,''),texts={},jobs=[],debrid={};
 function t(k){return texts[k]||''}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
 function post(path,body){return fetch(base+path,{method:'POST',body:body||'',headers:{'Content-Type':'application/json'}})}
+function renderDebrid(){
+var box=document.getElementById('debrid'),on=Boolean(debrid&&debrid.setup);
+box.hidden=!on;
+document.getElementById('send').hidden=on;
+document.getElementById('list').hidden=on;
+if(!on)return;
+document.getElementById('debridTitle').textContent=t('debridTitle');
+document.getElementById('debridHint').textContent=t('debridHint');
+document.getElementById('debridSave').textContent=t('debridSave');
+var input=document.getElementById('debridKey'),msg=document.getElementById('debridMsg');
+if(debrid.error){msg.className='bad';msg.textContent=t('debridBad')}
+else if(debrid.saved){msg.className='';msg.textContent=t('debridSaved');input.value=''}
+else{msg.className='';msg.textContent=''}
+}
 function render(){
 document.getElementById('title').textContent=t('title');
 document.getElementById('status').textContent=t('status');
 document.getElementById('sendBtn').textContent=t('send');
 document.getElementById('bye').textContent=t('disconnect');
+renderDebrid();
 var list=document.getElementById('list');
 if(!jobs.length){list.innerHTML='<div class="empty">'+esc(t('empty'))+'</div>';return}
 list.innerHTML=jobs.map(function(job){
@@ -241,9 +271,10 @@ return'<div class="job"><h2>'+esc(job.title)+'</h2>'+
 '<div class="meta"><span>'+esc(job.stateText||'')+'</span><span>'+esc(job.detail||'')+'</span></div>'+
 (buttons?'<div class="actions">'+buttons+'</div>':'')+'</div>';
 }).join('')}
-function refresh(){fetch(base+'/state',{cache:'no-store'}).then(function(r){return r.json()}).then(function(data){texts=data.texts||{};jobs=data.jobs||[];render()}).catch(function(){})}
+function refresh(){fetch(base+'/state',{cache:'no-store'}).then(function(r){return r.json()}).then(function(data){texts=data.texts||{};jobs=data.jobs||[];debrid=data.debrid||{};render()}).catch(function(){})}
 document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('button[data-act]');if(b)post('/action',JSON.stringify({action:b.dataset.act,id:b.dataset.id}))});
 document.getElementById('send').addEventListener('submit',function(e){e.preventDefault();var input=document.getElementById('link'),value=input.value.trim();if(!value)return;post('/action',JSON.stringify({action:'add',url:value}));input.value=''});
+document.getElementById('debridForm').addEventListener('submit',function(e){e.preventDefault();var input=document.getElementById('debridKey'),value=input.value.trim();if(!value)return;post('/action',JSON.stringify({action:'debridKey',key:value})).then(function(r){if(r.ok)refresh()})});
 document.getElementById('bye').addEventListener('click',function(){post('/bye');document.body.innerHTML='<div class="empty">'+esc(t('bye'))+'</div>'});
 window.addEventListener('pagehide',function(){navigator.sendBeacon(base+'/bye')});
 refresh();setInterval(refresh,2000);
@@ -306,7 +337,7 @@ bool serve_request(Connection& connection, std::string& pending) {
   }
   if (rest == "action" && method == "POST") {
     std::string body;
-    if (!read_body(fd, request, body) || body.empty()) {
+    if (!read_body(fd, pending, request, body) || body.empty()) {
       reply_body(fd, 400, "Bad Request", "text/plain", "Bad Request\n");
       return false;
     }

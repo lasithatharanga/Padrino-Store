@@ -202,7 +202,8 @@ test('every language carries the phone-control strings', () => {
   const locales = readdirSync(dir).filter((file) => file.endsWith('.json'));
   assert.ok(locales.length >= 28, `${locales.length} idiomas`);
   const keys = ['settings.remote', 'settings.remoteConnected', 'settings.remoteDetail', 'settings.remoteFailed', 'settings.remoteNoAddress', 'settings.remoteWaiting',
-    'remote.pageTitle', 'remote.pageStatus', 'remote.pageSend', 'remote.pageDisconnect', 'remote.pageEmpty', 'remote.pagePause', 'remote.pageResume', 'remote.pageRemove', 'remote.pageBye'];
+    'remote.pageTitle', 'remote.pageStatus', 'remote.pageSend', 'remote.pageDisconnect', 'remote.pageEmpty', 'remote.pagePause', 'remote.pageResume', 'remote.pageRemove', 'remote.pageBye',
+    'remote.pageDebridTitle', 'remote.pageDebridHint', 'remote.pageDebridSave', 'remote.pageDebridSaved', 'remote.pageDebridBad'];
   for (const file of locales) {
     const catalog = JSON.parse(readFileSync(new URL(file, dir), 'utf8'));
     for (const key of keys) {
@@ -217,6 +218,7 @@ test('every language carries the phone-control strings', () => {
   assert.equal(t('settings.remoteWaiting'), 'Waiting for a phone to open the page…');
   assert.equal(t('remote.pageSend'), 'Queue');
   assert.equal(t('remote.pageBye'), 'Disconnected.');
+  assert.equal(t('remote.pageDebridSave'), 'Save key');
 });
 
 // The per-feature tests above only check their own strings, so a language could still ship half
