@@ -35,7 +35,11 @@ export function pageTexts() {
     debridHint: t("remote.pageDebridHint"),
     debridSave: t("remote.pageDebridSave"),
     debridSaved: t("remote.pageDebridSaved"),
-    debridBad: t("remote.pageDebridBad")
+    debridBad: t("remote.pageDebridBad"),
+    maxConnections: t("remote.pageMaxConnections"),
+    maxConnectionsHint: t("remote.pageMaxConnectionsHint"),
+    maxConnectionsSave: t("remote.pageMaxConnectionsSave"),
+    maxConnectionsUnlimited: t("settings.speedUnlimited")
   };
 }
 
@@ -80,10 +84,11 @@ function jobView(job) {
  *   texts: () => object, roots: () => string[], chosen?: () => string|null,
  *   pkgMode?: () => string, debrid?: () => {provider: string|null, key: string},
  *   setDebridKey?: (key: string) => void, providerName?: (id: string|null) => string,
+ *   maxConnections?: () => number, setMaxConnections?: (n: number) => void,
  *   log?: Function, timers?: {setInterval: Function, clearInterval: Function}, tickMs?: number}} deps
  */
 export function createRemoteControl({remote, queue, texts, roots, chosen, pkgMode, debrid, setDebridKey,
-  providerName, log = (line) => console.log(line), timers = globalThis, tickMs = 1000}) {
+  providerName, maxConnections, setMaxConnections, log = (line) => console.log(line), timers = globalThis, tickMs = 1000}) {
   var served = null;      // {url, token} once the server is listening
   var timer = null;
   var last = "";          // the last JSON published: a page is republished only when it changed
@@ -135,7 +140,12 @@ export function createRemoteControl({remote, queue, texts, roots, chosen, pkgMod
     if (!served) return;
     let body;
     try {
-      body = JSON.stringify({texts: pageWords(), jobs: queue().snapshot().map(jobView), debrid: debridView()});
+      body = JSON.stringify({
+        texts: pageWords(),
+        jobs: queue().snapshot().map(jobView),
+        debrid: debridView(),
+        maxConnections: typeof maxConnections === "function" ? maxConnections() : 0
+      });
     } catch (cause) {
       log(`remote control: state not published: ${cause && cause.message}`);
       return;
@@ -171,6 +181,21 @@ export function createRemoteControl({remote, queue, texts, roots, chosen, pkgMod
     last = "";
   }
 
+  // Empty / 0 means no extra cap; a positive integer is the same hard cap the console's settings
+  // write. Fractions and negatives are dropped so a mistyped phone cannot wipe a working value.
+  function saveMaxConnections(value) {
+    if (typeof setMaxConnections !== "function") return;
+    if (value === "" || value == null) {
+      setMaxConnections(0);
+      last = "";
+      return;
+    }
+    const n = typeof value === "number" ? value : Number(String(value).trim());
+    if (!Number.isInteger(n) || n < 0) return;
+    setMaxConnections(n);
+    last = "";
+  }
+
   // The phone's own commands: the queue methods the console's rows call, with the id the page
   // was given. Anything else — a stranger's probe, a body that is not JSON — is dropped here.
   function act(body) {
@@ -188,6 +213,7 @@ export function createRemoteControl({remote, queue, texts, roots, chosen, pkgMod
     else if (action.action === "remove" && id) q.remove(id);
     else if (action.action === "add") add(q, action.url);
     else if (action.action === "debridKey") saveKey(action.key);
+    else if (action.action === "maxConnections") saveMaxConnections(action.value);
   }
 
   // A link pasted on the phone becomes the job the Downloads screen would make of it: a

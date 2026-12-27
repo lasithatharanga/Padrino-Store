@@ -203,7 +203,9 @@ test('every language carries the phone-control strings', () => {
   assert.ok(locales.length >= 28, `${locales.length} idiomas`);
   const keys = ['settings.remote', 'settings.remoteConnected', 'settings.remoteDetail', 'settings.remoteFailed', 'settings.remoteNoAddress', 'settings.remoteWaiting',
     'remote.pageTitle', 'remote.pageStatus', 'remote.pageSend', 'remote.pageDisconnect', 'remote.pageEmpty', 'remote.pagePause', 'remote.pageResume', 'remote.pageRemove', 'remote.pageBye',
-    'remote.pageDebridTitle', 'remote.pageDebridHint', 'remote.pageDebridSave', 'remote.pageDebridSaved', 'remote.pageDebridBad'];
+    'remote.pageDebridTitle', 'remote.pageDebridHint', 'remote.pageDebridSave', 'remote.pageDebridSaved', 'remote.pageDebridBad',
+    'remote.pageMaxConnections', 'remote.pageMaxConnectionsHint', 'remote.pageMaxConnectionsSave',
+    'settings.maxConnections', 'settings.maxConnectionsDetail'];
   for (const file of locales) {
     const catalog = JSON.parse(readFileSync(new URL(file, dir), 'utf8'));
     for (const key of keys) {
@@ -219,6 +221,8 @@ test('every language carries the phone-control strings', () => {
   assert.equal(t('remote.pageSend'), 'Queue');
   assert.equal(t('remote.pageBye'), 'Disconnected.');
   assert.equal(t('remote.pageDebridSave'), 'Save key');
+  assert.equal(t('settings.maxConnections'), 'Max connections');
+  assert.equal(t('remote.pageMaxConnectionsSave'), 'Save');
 });
 
 // The per-feature tests above only check their own strings, so a language could still ship half

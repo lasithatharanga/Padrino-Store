@@ -7,6 +7,7 @@ import { debridSettings, setDebridKey } from './debrid-settings.js';
 import { providerInfo } from './debrid.js';
 import { loadList, saveList } from './saved.js';
 import { createRemoteControl, pageTexts } from './remote-control.js';
+import { getMaxConnections, setMaxConnections } from './max-connections.js';
 
   // The phone's control page as a setting (feature 4.3): "on" means the small HTTP server runs
   // for the whole session — and starts again on the next launch — so the page on the phone keeps
@@ -27,6 +28,8 @@ import { createRemoteControl, pageTexts } from './remote-control.js';
       pkgMode,
       debrid: debridSettings,
       setDebridKey,
+      maxConnections: getMaxConnections,
+      setMaxConnections,
       providerName: (id) => providerInfo(id)?.name || "",
       roots: () => {
         try {

@@ -164,6 +164,11 @@ there are no additional global native functions.
 receive together, 0 for no limit. It applies at once, running downloads included;
 a capped download opens about one connection per MB/s. A download enqueued with
 `unlimited: true`, such as an app's own update, is exempt.
+`Downloads.setMaxConnections(n)` (ABI v25) is a hard cap on connections one file
+download may open, 0 for no extra cap. A positive value is never exceeded, even
+when the job asked for more or host heuristics / adaptive growth would have
+opened more. Values above 64 are clamped to the engine's pool. It applies at
+once: running downloads do not start new connections past it.
 PS5 builds require `networking: true` and `filesystemAccess: "console"`; desktop
 networking is available by default. See [NETWORKING.md](NETWORKING.md) for
 options, resource limits, errors, lifecycle and the hardware-validation gap.

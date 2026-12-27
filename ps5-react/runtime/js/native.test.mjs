@@ -324,6 +324,20 @@ test('Sound passes the name, volume and pan to the host and returns whether it s
   }
 });
 
+test('Downloads.setMaxConnections forwards a hard cap and rejects invalid values', () => {
+  const seen = [];
+  globalThis.__ps5ReactNative = {network: {setMaxConnections: (n) => seen.push(n)}};
+  try {
+    Downloads.setMaxConnections(4);
+    Downloads.setMaxConnections(0);
+    assert.deepEqual(seen, [4, 0]);
+    assert.throws(() => Downloads.setMaxConnections(-1), /setMaxConnections/);
+    assert.throws(() => Downloads.setMaxConnections(1.5), /setMaxConnections/);
+  } finally {
+    delete globalThis.__ps5ReactNative;
+  }
+});
+
 test('archive and download task IDs are isolated while sharing the polling timer', async () => {
   const originalInterval = globalThis.setInterval, originalClear = globalThis.clearInterval;
   let tick, networkSnapshots = [], archiveSnapshots = [];

@@ -731,6 +731,8 @@ bool storage_test() {
       () => network.request("https://example.com", {headers: {Host: "other.test"}}),
       () => network.download("https://example.com", "/download0/a", {headers: {Range: "bytes=0-1"}}),
       () => network.download("https://example.com", "/download0/a", {connections: 65}),
+      () => network.setMaxConnections(-1),
+      () => network.setMaxConnections(1.5),
       () => network.download("https://example.com", "/download0/a", {recoverCompleted: 'yes'}),
       () => network.cancel(),
     ]) {

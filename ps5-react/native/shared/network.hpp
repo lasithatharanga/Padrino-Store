@@ -46,6 +46,11 @@ std::vector<Snapshot> poll();
 // Caps what file downloads receive together, in bytes per second; 0 lifts the cap. It applies at once,
 // to downloads already running too, except those marked unlimited.
 void set_rate_limit(std::uint64_t bytes_per_second);
+// Hard cap on connections one file download may open; 0 lifts it (the job's own request and host
+// heuristics still apply). A positive value is never exceeded, even when the app asked for more
+// or adaptive growth / gateway rules would have opened more. It applies at once, running downloads
+// included: new connections are not started past it.
+void set_max_connections(unsigned connections);
 // True while a download to a file runs; image loading yields connections and memory to it.
 bool downloading();
 // True once start() succeeded: the platform's network stack (PS5: libSceNet) is up.

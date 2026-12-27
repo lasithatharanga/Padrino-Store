@@ -681,6 +681,12 @@ public:
   std::vector<Snapshot> poll();
   bool running() const { return running_; }
   void set_rate_limit(std::uint64_t bytes_per_second) { rate_limit_ = bytes_per_second; }
+  void set_max_connections(unsigned connections) { connection_cap_ = connections; }
+  // The job's asked count after host heuristics, then the player's hard cap if one is set.
+  unsigned connection_limit(unsigned asked) const {
+    const unsigned cap = connection_cap_.load(std::memory_order_relaxed);
+    return cap ? std::min(asked, cap) : asked;
+  }
 private:
   std::mutex mutex_, disk_mutex_;
   std::condition_variable wake_, disk_wake_, sync_wake_;
@@ -696,6 +702,8 @@ private:
   // The rate limit: a budget of bytes refilled each pass of the transfer loop, which callbacks spend.
   // Only the network thread touches the budget; the limit itself is set from JavaScript's thread.
   std::atomic<std::uint64_t> rate_limit_{0};
+  // Hard cap on connections one file download may hold; 0 leaves the job's request and heuristics.
+  std::atomic<unsigned> connection_cap_{0};
   double rate_budget_ = 0;
   Clock::time_point rate_refilled_{};
   std::size_t rate_turn_ = 0;
@@ -1534,10 +1542,13 @@ void Service::run_job(const std::shared_ptr<Job>& job) {
       std::min(std::max(static_cast<unsigned>(capped/(1024*1024)), 2u), job->request.connections);
     // FileKeeper's gateways answer every range HTTP 503 once a download passes about twenty
     // connections, so it gets sixteen at most whatever the app asked for; every other host keeps the
-    // number the app set.
+    // number the app set. A player cap, when set, is a hard ceiling on top of both.
     const std::string target = range_url(*job, 0, 0);
     const bool gateway = connection_capped_gateway(target);
-    const unsigned limit = gateway ? std::min(asked, 16u) : asked;
+    const auto current_limit = [&] {
+      return connection_limit(gateway ? std::min(asked, 16u) : asked);
+    };
+    unsigned limit = current_limit();
     const unsigned initial = job->request.adaptive ? std::min(8u, limit) : limit;
     if (gateway && asked > limit) {
       platform_log(("download: " + host_of(target) + " is a FileKeeper gateway: " + std::to_string(limit) +
@@ -1591,6 +1602,8 @@ void Service::run_job(const std::shared_ptr<Job>& job) {
       last_pass = now; last_wall = wall;
       refill_rate(now);
       resume_rate_paused(*job);
+      limit = current_limit();
+      for (Window& w : windows) if (w.allowed > limit) w.allowed = limit;
       unsigned in_flight = 0;
       for (Transfer& t : transfers_) if (t.active || t.draining) ++in_flight;
       if (job->request.adaptive) for (Window& w : windows) w.grow(now, limit);
@@ -1808,6 +1821,7 @@ std::vector<Snapshot> poll() {
   return out;
 }
 void set_rate_limit(std::uint64_t bytes_per_second) { service.set_rate_limit(bytes_per_second); }
+void set_max_connections(unsigned connections) { service.set_max_connections(connections); }
 bool downloading() { return downloading_file; }
 bool running() { return service.running(); }
 const char* version() { return curl_version(); }
@@ -1822,6 +1836,7 @@ std::uint32_t enqueue(Request, std::string& error) {
 void cancel(std::uint32_t) {}
 std::vector<Snapshot> poll() { return {}; }
 void set_rate_limit(std::uint64_t) {}
+void set_max_connections(unsigned) {}
 bool downloading() { return false; }
 bool running() { return false; }
 const char* version() { return "disabled"; }

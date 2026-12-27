@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased — max download connections
+
+- Add `Downloads.setMaxConnections(n)` (native ABI v25, `network.setMaxConnections`): a hard cap
+  on connections one file download may open, 0 for no extra cap. Heuristics and the job's own
+  `connections` may only go lower. Settings in the app and on the phone's page persist it in
+  `settings.json` as `maxConnections`.
+
 ## Unreleased — firmware 14.23
 
 - Networking starts without console filesystem access: the app's own certificate bundle serves alone,

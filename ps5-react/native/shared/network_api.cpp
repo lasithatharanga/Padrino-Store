@@ -217,11 +217,21 @@ JSValue rate_limit(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
     return JS_ThrowTypeError(ctx, "network.setRateLimit: expected bytes per second, 0 for no limit");
   network::set_rate_limit(static_cast<std::uint64_t>(bytes)); return JS_UNDEFINED;
 }
+// Connections one file download may open; 0 lifts the extra cap. Values above the engine's 64
+// are clamped, so a setting can never ask the pool for more than it holds.
+JSValue max_connections(JSContext* ctx, JSValueConst, int argc, JSValueConst* argv) {
+  double count = 0;
+  if (!argc || JS_ToFloat64(ctx, &count, argv[0]) || !std::isfinite(count) || count != std::floor(count) ||
+      count < 0 || count > 9007199254740991.0)
+    return JS_ThrowTypeError(ctx, "network.setMaxConnections: expected a connection count, 0 for no extra cap");
+  const unsigned cap = count == 0 ? 0 : count > 64 ? 64 : static_cast<unsigned>(count);
+  network::set_max_connections(cap); return JS_UNDEFINED;
+}
 } // namespace
 
 JSValue ps5_react_network_api(JSContext* ctx) {
   JSValue out = JS_NewObject(ctx);
-  for (const auto& item : {std::pair<const char*, JSCFunction*>{"download", &download}, {"request", &request}, {"cancel", &cancel}, {"poll", &poll}, {"version", &info}, {"setRateLimit", &rate_limit}})
+  for (const auto& item : {std::pair<const char*, JSCFunction*>{"download", &download}, {"request", &request}, {"cancel", &cancel}, {"poll", &poll}, {"version", &info}, {"setRateLimit", &rate_limit}, {"setMaxConnections", &max_connections}})
     JS_SetPropertyStr(ctx, out, item.first, JS_NewCFunction(ctx, item.second, item.first, 0));
   return out;
 }

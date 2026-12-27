@@ -503,6 +503,13 @@ export const Downloads = {
       throw new TypeError('Downloads.setRateLimit: expected bytes per second, 0 for no limit.');
     host().network.setRateLimit(Math.floor(bytesPerSecond));
   },
+  /** Connections one file download may open, 0 for no extra cap (ABI v25). It applies at once,
+   * to running downloads too: new connections are not started past it, whatever the job asked. */
+  setMaxConnections(connections) {
+    if (!Number.isFinite(connections) || connections < 0 || connections !== Math.floor(connections))
+      throw new TypeError('Downloads.setMaxConnections: expected a connection count, 0 for no extra cap.');
+    host().network.setMaxConnections(connections);
+  },
   get transportVersion() { return host().network.version(); },
 };
 

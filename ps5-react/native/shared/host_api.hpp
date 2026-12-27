@@ -1,7 +1,7 @@
 // Copyright (C) 2026 half144 and PS5 React contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional attribution term: see LICENSE-ATTRIBUTION.
-// Native API contract (ABI v24) between the hosts and `@ps5-react/core`. The input actions hosts
+// Native API contract (ABI v25) between the hosts and `@ps5-react/core`. The input actions hosts
 // pass to `__ps5ReactDispatch` are a separate contract with its own version (runtime/js/input.js).
 //
 // host_api.cpp (shared) installs `globalThis.__ps5ReactNative` through
@@ -66,6 +66,9 @@
 //   network.poll()                 progress/results; consumes terminal snapshots
 //   network.setRateLimit(bytes)    ABI v17; bytes per second all file downloads share, 0 for no limit;
 //                                  applies at once, running downloads included, except unlimited ones
+//   network.setMaxConnections(n)   ABI v25; connections one file download may open, 0 for no extra
+//                                  cap; a positive value is a hard ceiling on the pool, heuristics
+//                                  included; applies at once, running downloads included
 //   archives.extract(sources, destination, maxBytes) task ID; bounded native archive worker
 //   archives.inspect(sources)      {kind, refusal, title}; file type from leading bytes and, for an archive,
 //                                  a decoder-memory refusal its headers so far justify; partial files ok

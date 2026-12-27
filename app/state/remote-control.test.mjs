@@ -91,6 +91,8 @@ function harness(jobs = [job()], over = {}) {
     debrid: over.debrid,
     setDebridKey: over.setDebridKey,
     providerName: over.providerName,
+    maxConnections: over.maxConnections,
+    setMaxConnections: over.setMaxConnections,
     roots: over.roots || (() => (over.noRoot ? [] : ['/data/ps5-react/PPSA99059/queue'])),
     log: (line) => logs.push(line),
     timers,
@@ -302,7 +304,8 @@ test('remote control stops cleanly and twice is still clean', () => {
 test('pageTexts hands the page its words', () => {
   const texts = pageTexts();
   for (const key of ['title', 'status', 'send', 'disconnect', 'empty', 'pause', 'resume', 'remove', 'bye',
-    'debridTitle', 'debridHint', 'debridSave', 'debridSaved', 'debridBad']) {
+    'debridTitle', 'debridHint', 'debridSave', 'debridSaved', 'debridBad',
+    'maxConnections', 'maxConnectionsHint', 'maxConnectionsSave', 'maxConnectionsUnlimited']) {
     assert.equal(typeof texts[key], 'string', key);
     assert.ok(texts[key].length > 0, key);
   }
@@ -372,4 +375,32 @@ test('remote control reports a debrid key the console refuses', () => {
   assert.equal(body.debrid.saved, false);
   assert.match(body.debrid.error, /characters a key never has/);
   assert.match(body.texts.debridBad, /characters a key never has/);
+});
+
+test('remote control publishes the connection cap and writes a positive integer', () => {
+  let cap = 0;
+  const {remote, control} = harness([], {
+    maxConnections: () => cap,
+    setMaxConnections: (n) => { cap = n; },
+  });
+  control.start();
+  assert.equal(JSON.parse(remote.published.at(-1)).maxConnections, 0);
+
+  remote.events.push({type: 'action', body: JSON.stringify({action: 'maxConnections', value: 8})});
+  control.tick();
+  assert.equal(cap, 8);
+  assert.equal(JSON.parse(remote.published.at(-1)).maxConnections, 8);
+
+  remote.events.push({type: 'action', body: JSON.stringify({action: 'maxConnections', value: ''})});
+  control.tick();
+  assert.equal(cap, 0, 'empty means unlimited');
+  assert.equal(JSON.parse(remote.published.at(-1)).maxConnections, 0);
+
+  cap = 8;
+  remote.events.push({type: 'action', body: JSON.stringify({action: 'maxConnections', value: -2})});
+  control.tick();
+  assert.equal(cap, 8, 'negatives are dropped');
+  remote.events.push({type: 'action', body: JSON.stringify({action: 'maxConnections', value: 1.5})});
+  control.tick();
+  assert.equal(cap, 8, 'fractions are dropped');
 });
